@@ -129,13 +129,14 @@ ok "$rc" 1 "should refuse"
 ok "$(cat "$T/data/adb/magic_mount/config.toml")" "$(printf 'mountsource = "KSU"\numount = false\npartitions = []')" "config untouched"
 ok "$([ -e "$T/registered.log" ] && echo yes || echo no)" no "no registration"
 
-# 2. KernelSU late-load mode is rejected.
+# 2. KernelSU late-load mode works: the kernel umount API is present and functional.
 CASE=late-load
 setup late-load
-printf 'version: 40627\nlate_load: true\n' > "$T/ksud_info"
+printf 'version: 32687\nlate_load: true\nruntime_mode: late-load\n' > "$T/ksud_info"
 run_fix
-ok "$rc" 1 "should refuse"
-ok "$(grep -c 'umount = true' "$T/data/adb/magic_mount/config.toml" || true)" 0 "config untouched"
+ok "$rc" 0 "late-load should be supported"
+ok "$(grep -c '^umount = true$' "$T/data/adb/magic_mount/config.toml")" 1 "config set"
+ok "$(grep -c 'kernel umount add /system/etc/hosts --flags 2' "$T/registered.log")" 1 "safe hosts registered"
 
 # 3. KernelSU without kernel umount API.
 CASE=no-umount-api
@@ -222,7 +223,7 @@ mkdir -p "$T/data/adb/modules/bindhosts/system/etc"
 printf 'id=bindhosts\n' > "$T/data/adb/modules/bindhosts/module.prop"
 printf 'operating_mode=10\n' > "$T/data/adb/modules/bindhosts/mode.sh"
 echo "127.0.0.1 localhost" > "$T/data/adb/modules/bindhosts/system/etc/hosts"
-echo zygote64 > "$T/proc/123/comm"
+printf 'zygote64\0' > "$T/proc/123/cmdline"
 cat > "$T/stubs/pidof" <<'EOF'
 #!/bin/sh
 echo 123

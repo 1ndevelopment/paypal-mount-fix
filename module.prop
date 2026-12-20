@@ -1,6 +1,6 @@
 id=paypal_mount_fix
 name=PayPal Mount Fix
-version=v0.0.2
-versionCode=2
+version=v0.1.3
+versionCode=5
 author=1ndevelopment
 description=Hides module mounts from PayPal on KernelSU + Magic Mount-rs + bindhosts

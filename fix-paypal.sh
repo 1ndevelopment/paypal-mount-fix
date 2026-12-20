@@ -20,8 +20,6 @@ BH_MODE=$BH_DIR/mode.sh
 BH_PROP=$BH_DIR/module.prop
 HOSTS=/system/etc/hosts
 
-LOCK_FILE=/data/adb/paypal_mount_fix.lock
-
 die() {
 	echo "ERROR: $*" >&2
 	exit 1
@@ -40,9 +38,6 @@ case "$ksu_ver" in
 	''|*[!0-9]*) die "KernelSU is not active (got '$ksu_ver'); refusing" ;;
 esac
 [ "$ksu_ver" -gt 0 ] || die "KernelSU is not active (version $ksu_ver); refusing"
-if "$KSUD" debug info 2>/dev/null | grep -q '^late_load: true$'; then
-	die "KernelSU late-load mode is not supported; refusing"
-fi
 
 "$KSUD" kernel 2>&1 | grep -q 'umount' ||
 	die "KernelSU kernel umount API not available; refusing"
@@ -71,12 +66,6 @@ umount_entries=$(grep -Ec '^[[:space:]]*umount[[:space:]]*=' "$MM_CONFIG" || tru
 if [ "$umount_entries" -eq 1 ]; then
 	grep -Eq '^[[:space:]]*umount[[:space:]]*=[[:space:]]*(true|false)[[:space:]]*(#.*)?$' "$MM_CONFIG" ||
 		die "Magic Mount-rs config has an unexpected umount value; refusing to edit"
-fi
-
-# Serialize runs when flock is available so two repairs cannot stack mounts.
-if command -v flock >/dev/null 2>&1; then
-	exec 9>"$LOCK_FILE" || die "cannot open lock file: $LOCK_FILE"
-	flock -n 9 || die "another instance is already running"
 fi
 
 # 1. Make Magic Mount-rs register its mounts with KernelSU on future boots.
@@ -176,7 +165,9 @@ repair_bindhosts_mounts() {
 	found=0
 	for zn in zygote64 zygote; do
 		for z in $(pidof "$zn" 2>/dev/null); do
-			[ -r "/proc/$z/comm" ] && [ "$(cat "/proc/$z/comm" 2>/dev/null)" = "$zn" ] || continue
+			# Android zygotes rename comm to "main"; match the cmdline instead.
+			[ -r "/proc/$z/cmdline" ] &&
+				[ "$(tr -d '\0' 2>/dev/null < "/proc/$z/cmdline")" = "$zn" ] || continue
 			found=1
 			if /system/bin/nsenter -t "$z" -m -- /system/bin/sh -c '
 				src=/data/adb/modules/bindhosts/system/etc/hosts
