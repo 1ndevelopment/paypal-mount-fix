@@ -20,7 +20,7 @@ PayPal crashes deliberately when it can see module mount artifacts in its proces
 
 1. Sets `umount = true` in `/data/adb/magic_mount/config.toml` (backup created alongside it). Magic Mount-rs then registers its mount targets with KernelSU on future boots.
 2. Registers every target in `/data/adb/magic_mount/umount.list` with `ksud kernel umount add <path> --flags 2`.
-3. If bindhosts is active in KernelSU mode 10, clears its stacked bind mounts in the zygote mount namespace and restores one clean bind of `/data/adb/modules/bindhosts/system/etc/hosts` onto `/system/etc/hosts`, then registers `/system/etc/hosts`.
+3. If bindhosts is active in KernelSU mode 10, waits up to 30 seconds for a live zygote (cmdline match), clears its stacked bind mounts, restores one clean bind of `/data/adb/modules/bindhosts/system/etc/hosts` onto `/system/etc/hosts`, then registers `/system/etc/hosts`.
 4. Force-stops PayPal so the next launch gets the cleaned namespace.
 
 ## Safety checks
@@ -35,7 +35,7 @@ Additional safeguards:
 
 - The config edit is backed up and written atomically via a temp file in the same directory.
 - Only normalized child paths outside protected top-level trees (`/data`, `/dev`, `/proc`, `/sys`, `/apex`, `/persist`, etc.), whole-partition paths, and paths containing `.`/`..`/empty components are registered with KernelSU; anything else is skipped with a warning.
-- bindhosts cleanup only runs when the module id is `bindhosts`, it is enabled, `mode.sh` says `operating_mode=10`, and its hosts file is a regular file. Zygote PIDs are checked to really be `zygote`/`zygote64`, and mount/unmount loops are capped rather than stacking further mounts.
+- bindhosts cleanup only runs when the module id is `bindhosts`, it is enabled, `mode.sh` says `operating_mode=10`, and its hosts file is a regular file. Zygote PIDs are checked to really be `zygote`/`zygote64` (retrying while zygote starts), and mount/unmount loops are capped rather than stacking further mounts.
 - PayPal is only force-stopped when installed.
 
 ## Install

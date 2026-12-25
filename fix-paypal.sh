@@ -162,32 +162,40 @@ repair_bindhosts_mounts() {
 		return 0
 	fi
 
+	# Zygote may be starting right now (late-load / framework restart): wait for its cmdline.
+	attempt=0
 	found=0
-	for zn in zygote64 zygote; do
-		for z in $(pidof "$zn" 2>/dev/null); do
-			# Android zygotes rename comm to "main"; match the cmdline instead.
-			[ -r "/proc/$z/cmdline" ] &&
-				[ "$(tr -d '\0' 2>/dev/null < "/proc/$z/cmdline")" = "$zn" ] || continue
-			found=1
-			if /system/bin/nsenter -t "$z" -m -- /system/bin/sh -c '
-				src=/data/adb/modules/bindhosts/system/etc/hosts
-				dst=/system/etc/hosts
-				[ -f "$src" ] || exit 2
-				[ -e "$dst" ] || exit 3
-				for path in "$dst" "$src"; do
-					n=0
-					while /system/bin/umount "$path" >/dev/null 2>&1; do
-						n=$((n + 1))
-						[ "$n" -lt 20 ] || exit 4
+	while [ "$found" -eq 0 ] && [ "$attempt" -lt 30 ]; do
+		for zn in zygote64 zygote; do
+			for z in $(pidof "$zn" 2>/dev/null); do
+				# Android zygotes rename comm to "main"; match the cmdline instead.
+				[ -r "/proc/$z/cmdline" ] &&
+					[ "$(tr -d '\0' 2>/dev/null < "/proc/$z/cmdline")" = "$zn" ] || continue
+				found=1
+				if /system/bin/nsenter -t "$z" -m -- /system/bin/sh -c '
+					src=/data/adb/modules/bindhosts/system/etc/hosts
+					dst=/system/etc/hosts
+					[ -f "$src" ] || exit 2
+					[ -e "$dst" ] || exit 3
+					for path in "$dst" "$src"; do
+						n=0
+						while /system/bin/umount "$path" >/dev/null 2>&1; do
+							n=$((n + 1))
+							[ "$n" -lt 20 ] || exit 4
+						done
 					done
-				done
-				/system/bin/mount --bind "$src" "$dst"
-			'; then
-				echo "Repaired bindhosts mounts in $zn (pid $z)"
-			else
-				warn "failed to repair mount namespace for $zn (pid $z)"
-			fi
+					/system/bin/mount --bind "$src" "$dst"
+				'; then
+					echo "Repaired bindhosts mounts in $zn (pid $z)"
+				else
+					warn "failed to repair mount namespace for $zn (pid $z)"
+				fi
+			done
 		done
+		if [ "$found" -eq 0 ]; then
+			[ "$attempt" -lt 29 ] && sleep 1
+			attempt=$((attempt + 1))
+		fi
 	done
 	[ "$found" -eq 1 ] || warn "no zygote process found; reboot to apply"
 }

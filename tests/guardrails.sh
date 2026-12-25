@@ -236,6 +236,30 @@ ok "$(grep -c 'umount add /system/etc/hosts --flags 2$' "$T/registered.log")" 2 
 ok "$(grep -c 'mount --bind .*/bindhosts/system/etc/hosts .*/system/etc/hosts' "$T/mount_ops.log")" 1 "clean bind restored"
 ok "$(grep -c 'force-stop com.paypal.android.p2pmobile' "$T/am.log")" 1 "PayPal force-stopped"
 
+# 8b. Zygote started but cmdline not ready yet (late-load/framework restart): retry and repair.
+CASE=zygote-delayed
+setup zygote-delayed
+mkdir -p "$T/data/adb/modules/bindhosts/system/etc"
+printf 'id=bindhosts\n' > "$T/data/adb/modules/bindhosts/module.prop"
+printf 'operating_mode=10\n' > "$T/data/adb/modules/bindhosts/mode.sh"
+echo "127.0.0.1 localhost" > "$T/data/adb/modules/bindhosts/system/etc/hosts"
+: > "$T/proc/123/cmdline"
+cat > "$T/stubs/pidof" <<EOF
+#!/bin/sh
+[ "\$1" = zygote64 ] || exit 0
+n=0
+[ -f "$T/pidof_calls" ] && n=\$(cat "$T/pidof_calls")
+n=\$((n + 1))
+echo "\$n" > "$T/pidof_calls"
+[ "\$n" -ge 2 ] && printf 'zygote64\0' > "$T/proc/123/cmdline"
+echo 123
+EOF
+chmod +x "$T/stubs/pidof"
+run_fix
+ok "$rc" 0 "should succeed after waiting for zygote"
+ok "$(grep -c 'mount --bind .*/bindhosts/system/etc/hosts .*/system/etc/hosts' "$T/mount_ops.log")" 1 "clean bind restored after retry"
+ok "$(grep -c 'no zygote process found' "$T/out.log" || true)" 0 "no false missing-zygote warning"
+
 # 9. Wrong bindhosts module id / disabled module skipped host repair.
 CASE=bindhosts-disabled
 setup bindhosts-disabled
